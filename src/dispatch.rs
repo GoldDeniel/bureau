@@ -158,6 +158,11 @@ fn collect_jobs(db: &Db) -> Result<Vec<Job>> {
             && !paused.contains(&ticket.division_id)
             && let Some(division) = db::division_by_id(&conn, ticket.division_id)?
         {
+            // Reserve the agent HERE, under the collect lock, so two collects
+            // in the same tick (the initial fill + the 5-second refill) can
+            // never both hand the same agent a job. The spawned task flips it
+            // back to idle when the claim fails or the job settles.
+            db::set_agent_status(&conn, agent.id, "running")?;
             jobs.push(Job::Worker {
                 ticket,
                 division,
@@ -220,9 +225,11 @@ async fn run_job(db: Db, job: Job, max_subtasks: usize) -> Result<()> {
         } => {
             {
                 let conn = db.lock().unwrap();
-                if !db::try_start_agent(&conn, agent.id)? {
-                    return Ok(());
-                }
+                // The agent was reserved by collect_jobs under the collect
+                // lock (status flipped to running there), so a second collect
+                // in the same tick can never hand the same agent a second
+                // job. Here we only claim the ticket; if that lost a race
+                // (e.g. a manual re-queue), release the reservation.
                 // The lease must outlive the job. A fixed 1 h lease against a
                 // 2 h worker budget guarantees the ticket is handed back and
                 // re-claimed while its process is still working — four restarts

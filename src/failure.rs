@@ -130,12 +130,15 @@ fn patterns() -> &'static [(FailureKind, &'static [&'static str])] {
         (
             FailureKind::Auth,
             &[
-                "unauthorized",
                 "invalid api key",
-                "authentication",
                 "incorrect api key",
-                "401",
-                "403",
+                "api key is invalid",
+                "authentication failed",
+                "authentication error",
+                "unauthorized:",
+                "401 unauthorized",
+                "403 forbidden",
+                "invalid or expired token",
             ],
         ),
         (
@@ -307,6 +310,21 @@ mod tests {
         // Docs prose must not trip it either.
         let prose = "The free tier is documented in docs/limits.md.";
         assert_ne!(classify(prose, Some(1)).kind, FailureKind::Quota);
+    }
+
+    #[test]
+    fn domain_code_is_not_mistaken_for_auth_failures() {
+        // Real false positive from BUR-104: the tail of a killed worker's
+        // output contained C# source using EdUranus.Models.Authentication and
+        // ApiError.UnauthorizedCode. Classifying that as an auth failure
+        // rotated the model and re-ran the ticket, which is how the board
+        // spawned duplicate processes for one ticket.
+        let code = r#"using EdUranus.Models.Authentication;
+                    message = ErrorMessages.Get(ApiError.UnauthorizedCode, language);"#;
+        assert_ne!(classify(code, Some(1)).kind, FailureKind::Auth);
+        // The real auth errors must still match.
+        let real = "Error: 401 unauthorized — invalid api key";
+        assert_eq!(classify(real, Some(1)).kind, FailureKind::Auth);
     }
 
     #[test]
