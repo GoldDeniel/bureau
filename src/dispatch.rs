@@ -121,6 +121,10 @@ fn collect_jobs(db: &Db) -> Result<Vec<Job>> {
     // Self-heal: a queued ticket assigned to a manager would never be picked
     // up by either loop, so hand it back to triage instead of stranding it.
     db::requeue_manager_assignments(&conn)?;
+    // A delegated sub-ticket with nobody to run it must not be recycled into
+    // triage; park it as blocked so a human sees it instead of the manager
+    // splitting it again.
+    db::park_unassignable_subtickets(&conn)?;
     db::repair_parent_rollups(&conn)?;
     let mut jobs = Vec::new();
 
@@ -805,6 +809,42 @@ async fn apply_plan(
 
     match plan.action.as_str() {
         "delegate" if !plan.subtasks.is_empty() => {
+            // Refuse to grow the chain past the cap. Without this a manager that
+            // delegates everything — a demo adapter, or a model that never says
+            // "answer" — splits its own children forever: 244 tickets out of two.
+            let depth = {
+                let conn = db.lock().unwrap();
+                db::delegation_depth(&conn, ticket.id)?
+            };
+            if depth >= db::MAX_DELEGATION_DEPTH {
+                let conn = db.lock().unwrap();
+                let note = format!(
+                    "I would have split this further, but it is already {} level(s) deep \
+                     (the limit is {}). Recording the plan here instead.",
+                    depth,
+                    db::MAX_DELEGATION_DEPTH
+                );
+                db::set_result(&conn, ticket.id, &plan.summary, &note)?;
+                db::set_status(&conn, ticket.id, "review")?;
+                db::add_comment(
+                    &conn,
+                    ticket.id,
+                    &format!("agent:{}", manager.slug),
+                    &format!("{note}\n\n{}", plan.summary),
+                )?;
+                db::add_event(
+                    &conn,
+                    "delegate",
+                    Some(ticket.id),
+                    Some(manager.id),
+                    &format!(
+                        "refused to delegate {}: depth {} is the cap",
+                        ticket.ref_,
+                        db::MAX_DELEGATION_DEPTH
+                    ),
+                )?;
+                return Ok(());
+            }
             let mut created = Vec::new();
             let cap = max_subtasks.max(1);
             if plan.subtasks.len() > cap {
@@ -1073,6 +1113,151 @@ mod tests {
             db::children_of(&conn, ticket.id).unwrap()
         };
         assert_eq!(kids.len(), 2);
+    }
+
+    /// A chain may not grow past `MAX_DELEGATION_DEPTH`.
+    ///
+    /// The demo adapter always delegates, and so can a model that never says
+    /// "answer". Before this cap one human ticket became 244 machine-generated
+    /// ones, each titled "Break down: Break down: …", because the dispatcher
+    /// happily split a manager's own child forever. The refusal must leave the
+    /// ticket answerable (in `review`) rather than silently dropping the plan.
+    #[tokio::test]
+    async fn delegation_stops_at_the_depth_cap() {
+        let db = db::open(":memory:").unwrap();
+        let (division, manager, workers) = {
+            let conn = db.lock().unwrap();
+            let d = db::create_division(&conn, "d", "D", "", "/tmp").unwrap();
+            let mgr = db::create_agent(&conn, "mgr", "Mgr", "manager", Some(d), "demo", "", "").unwrap();
+            let w1 = db::create_agent(&conn, "w1", "W1", "worker", Some(d), "demo", "", "").unwrap();
+            let all = db::agents(&conn, None).unwrap();
+            let by = |id: i64| all.iter().find(|a| a.id == id).unwrap().clone();
+            (db::division_by_id(&conn, d).unwrap().unwrap(), by(mgr), vec![by(w1)])
+        };
+
+        // Build a chain down to the cap by delegating repeatedly.
+        let mut current = {
+            let conn = db.lock().unwrap();
+            db::create_ticket(&conn, division.id, None, "Root", "b", 2, None, "human", "new").unwrap()
+        };
+        for _ in 0..db::MAX_DELEGATION_DEPTH {
+            apply_plan(&db, &current, &division, &manager, &workers, &plan_with(1), 3)
+                .await
+                .unwrap();
+            current = {
+                let conn = db.lock().unwrap();
+                let child_id = db::children_of(&conn, current.id).unwrap()[0].id;
+                db::ticket_by_id(&conn, child_id).unwrap().unwrap()
+            };
+        }
+
+        // This one sits at the cap: delegating again must be refused.
+        let depth = {
+            let conn = db.lock().unwrap();
+            db::delegation_depth(&conn, current.id).unwrap()
+        };
+        assert_eq!(depth, db::MAX_DELEGATION_DEPTH);
+
+        apply_plan(&db, &current, &division, &manager, &workers, &plan_with(1), 3)
+            .await
+            .unwrap();
+
+        let (kids, status) = {
+            let conn = db.lock().unwrap();
+            (
+                db::children_of(&conn, current.id).unwrap().len(),
+                db::ticket_by_id(&conn, current.id).unwrap().unwrap().status,
+            )
+        };
+        assert_eq!(kids, 0, "delegation past the cap must create nothing");
+        assert_eq!(status, "review", "the refused ticket must still be answerable");
+    }
+
+    /// The root cause of the Margdawn blow-up, pinned end to end.
+    ///
+    /// `requeue_manager_assignments` used to turn *any* unassigned `queued`
+    /// ticket back into `new`. Since `apply_plan` creates children `queued` with
+    /// a NULL assignee when the division has no worker, every sub-ticket the
+    /// manager produced was handed straight back to that same manager, which
+    /// delegated again. Two human tickets became 244 of "Break down: …".
+    ///
+    /// The fix is two-part and both parts must hold: unassignable children are
+    /// parked `blocked` (not re-triaged), and the depth cap bounds the rest.
+    /// With the old requeue rule this test measured 26 tickets and climbing.
+    #[tokio::test]
+    async fn unassignable_children_are_parked_not_re_triaged() {
+        let db = db::open(":memory:").unwrap();
+        let (division, manager) = {
+            let conn = db.lock().unwrap();
+            let d = db::create_division(&conn, "d", "D", "", "/tmp").unwrap();
+            // No worker: exactly Margdawn at 15:07 — one manager, and every
+            // sub-task came out unassigned.
+            let mgr =
+                db::create_agent(&conn, "mgr", "Mgr", "manager", Some(d), "demo", "", "").unwrap();
+            let all = db::agents(&conn, None).unwrap();
+            let by = |id: i64| all.iter().find(|a| a.id == id).unwrap().clone();
+            (db::division_by_id(&conn, d).unwrap().unwrap(), by(mgr))
+        };
+        let workers: Vec<crate::db::Agent> = Vec::new();
+
+        {
+            let conn = db.lock().unwrap();
+            for i in 0..2 {
+                db::create_ticket(
+                    &conn,
+                    division.id,
+                    None,
+                    &format!("root{i}"),
+                    "b",
+                    2,
+                    None,
+                    "human",
+                    "new",
+                )
+                .unwrap();
+            }
+        }
+
+        // 12 rounds = 12 serve intervals. The loop must settle, not multiply.
+        for _round in 0..12 {
+            let batch = {
+                let conn = db.lock().unwrap();
+                db::requeue_manager_assignments(&conn).unwrap();
+                db::park_unassignable_subtickets(&conn).unwrap();
+                let mut stmt = conn
+                    .prepare(
+                        "SELECT id FROM tickets WHERE division_id=?1 AND status='new' ORDER BY id",
+                    )
+                    .unwrap();
+                let ids: Vec<i64> = stmt
+                    .query_map([division.id], |r| r.get(0))
+                    .unwrap()
+                    .collect::<Result<_, _>>()
+                    .unwrap();
+                ids.into_iter()
+                    .filter_map(|id| db::ticket_by_id(&conn, id).unwrap())
+                    .collect::<Vec<_>>()
+            };
+            for t in batch {
+                apply_plan(&db, &t, &division, &manager, &workers, &plan_with(1), 3)
+                    .await
+                    .unwrap();
+            }
+        }
+
+        let (total, blocked): (usize, usize) = {
+            let conn = db.lock().unwrap();
+            let all = db::tickets(&conn, Some(division.id), None, 1000).unwrap();
+            let blocked = all.iter().filter(|t| t.status == "blocked").count();
+            (all.len(), blocked)
+        };
+        // 2 roots + 2 children that the roots were allowed to create. The
+        // children are parked, so they never generate grandchildren.
+        assert_eq!(
+            total, 4,
+            "2 human tickets must stay 4 tickets when no worker exists; got {total}"
+        );
+        assert_eq!(blocked, 2, "the unassignable children must be parked, not queued");
     }
 
     /// A long worker job must not stop triage from being collected.

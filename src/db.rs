@@ -24,6 +24,12 @@ pub fn now() -> String {
     Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
 }
 
+/// Deepest a delegation chain may go. A human ticket is depth 0, so a manager
+/// can split it once (depth 1) and that child can be split once more (depth 2)
+/// before the dispatcher refuses: past that the work is being shredded, not
+/// planned, and one ticket becomes hundreds of copies of "Break down: …".
+pub const MAX_DELEGATION_DEPTH: i64 = 2;
+
 const SCHEMA: &str = r#"
 PRAGMA journal_mode = WAL;
 PRAGMA foreign_keys = ON;
@@ -672,6 +678,70 @@ pub fn create_division(
     Ok(conn.last_insert_rowid())
 }
 
+/// Rename a division and/or repoint it at another project directory.
+///
+/// The slug is the public handle used in URLs, ticket refs and the CLI, so it
+/// has to stay stable once someone has scripted against it — this edits the
+/// display name, the description and the project path, never the slug. Returns
+/// the number of rows changed so the caller can 404 on an unknown slug.
+pub fn update_division(
+    conn: &Connection,
+    slug: &str,
+    name: Option<&str>,
+    description: Option<&str>,
+    project_path: Option<&str>,
+) -> Result<usize> {
+    let mut sets: Vec<String> = Vec::new();
+    let mut values: Vec<String> = Vec::new();
+    if let Some(name) = name {
+        sets.push("name = ?".into());
+        values.push(name.to_string());
+    }
+    if let Some(description) = description {
+        sets.push("description = ?".into());
+        values.push(description.to_string());
+    }
+    if let Some(project_path) = project_path {
+        sets.push("project_path = ?".into());
+        values.push(project_path.to_string());
+    }
+    if sets.is_empty() {
+        return Ok(0);
+    }
+    let sql = format!(
+        "UPDATE divisions SET {} WHERE slug = ?{}",
+        sets.join(", "),
+        values.len() + 1
+    );
+    values.push(slug.to_string());
+    conn.execute(&sql, rusqlite::params_from_iter(values.iter()))?;
+    Ok(conn.changes() as usize)
+}
+
+/// Remove a division and everything filed under it.
+///
+/// Tickets, their comments, attempts and events all cascade from
+/// `divisions(id)`, and the division's agents are deleted explicitly because
+/// `agents.division_id` is nullable (an agent can be unassigned). Returns the
+/// number of tickets that went with it so the caller can report what it did —
+/// this is not a soft delete and nothing here is recoverable from the database.
+pub fn delete_division(conn: &Connection, slug: &str) -> Result<(usize, usize)> {
+    let id: Option<i64> = conn
+        .query_row("SELECT id FROM divisions WHERE slug = ?1", [slug], |r| r.get(0))
+        .optional()?;
+    let Some(id) = id else {
+        anyhow::bail!("division {} not found", slug);
+    };
+    let tickets: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM tickets WHERE division_id = ?1",
+        [id],
+        |r| r.get(0),
+    )?;
+    let agents = conn.execute("DELETE FROM agents WHERE division_id = ?1", [id])?;
+    conn.execute("DELETE FROM divisions WHERE id = ?1", [id])?;
+    Ok((tickets as usize, agents))
+}
+
 // ---------------------------------------------------------------- agents
 
 pub fn agents(conn: &Connection, division_id: Option<i64>) -> Result<Vec<Agent>> {
@@ -1010,15 +1080,53 @@ pub fn tickets(
 /// Tickets assigned to a manager can never be executed: managers only triage,
 /// and only tickets with `assignee_id IS NULL` reach them. Put such tickets
 /// back into the triage queue instead of leaving them stuck in `queued`.
+///
+/// It must NOT touch a sub-ticket the dispatcher created. `apply_plan` makes
+/// children `queued` with whatever worker `pick_assignee` found — which is
+/// `NULL` when the division has no worker. The old first clause ("any unassigned
+/// queued ticket is new again") then fed the manager's own output back into the
+/// manager, which delegated again, forever: two Margdawn tickets became 244
+/// titled "Break down: Break down: …". A ticket that already has a parent is
+/// someone else's decision, not a triage candidate.
 pub fn requeue_manager_assignments(conn: &Connection) -> Result<usize> {
     conn.execute(
         "UPDATE tickets SET assignee_id = NULL, status = 'new', updated_at = ?1
-         WHERE (status = 'queued' AND assignee_id IS NULL)
+         WHERE (status = 'queued' AND assignee_id IS NULL AND parent_id IS NULL)
             OR (status IN ('new','queued')
                 AND assignee_id IN (SELECT id FROM agents WHERE role = 'manager'))",
         [now()],
     )?;
     Ok(conn.changes() as usize)
+}
+
+/// Delegated sub-tickets nobody can execute: `queued`, unassigned, and with a
+/// parent. They used to be recycled into triage (see
+/// [`requeue_manager_assignments`]); now they are parked as `blocked` with a
+/// comment naming the reason, so a human sees one line per dead sub-ticket
+/// instead of the manager splitting it again.
+pub fn park_unassignable_subtickets(conn: &Connection) -> Result<Vec<i64>> {
+    let ids: Vec<i64> = {
+        let mut stmt = conn
+            .prepare(
+                "SELECT id FROM tickets
+                 WHERE status = 'queued' AND assignee_id IS NULL AND parent_id IS NOT NULL",
+            )?;
+        let rows = stmt
+            .query_map([], |r| r.get(0))?
+            .collect::<rusqlite::Result<Vec<i64>>>()?;
+        rows
+    };
+    for id in &ids {
+        set_status(conn, *id, "blocked")?;
+        add_comment(
+            conn,
+            *id,
+            "bureau",
+            "This sub-ticket has no worker to run it. Add an enabled worker to the \
+             division and set it back to queued — it is not being re-split.",
+        )?;
+    }
+    Ok(ids)
 }
 
 pub fn set_status(conn: &Connection, id: i64, status: &str) -> Result<()> {
@@ -1134,6 +1242,34 @@ pub fn recover_leases(conn: &Connection) -> Result<Vec<i64>> {
         touched.push(id);
     }
     Ok(touched)
+}
+
+/// How far `ticket_id` sits below the root of its chain, counting hops to the
+/// topmost ancestor. A root is 0, its children are 1, and so on.
+///
+/// Used to refuse delegating past [`MAX_DELEGATION_DEPTH`]: a manager that
+/// keeps splitting its own children grows a chain without end, which is how one
+/// human ticket once became 244 machine-generated ones.
+pub fn delegation_depth(conn: &Connection, ticket_id: i64) -> Result<i64> {
+    let mut depth = 0i64;
+    let mut current = ticket_id;
+    // Walk up until a root or a cycle is hit. The guard bounds a corrupt chain
+    // so a bad parent_id can never hang the dispatcher.
+    while depth < MAX_DELEGATION_DEPTH + 1 {
+        let parent: Option<Option<i64>> = conn
+            .query_row("SELECT parent_id FROM tickets WHERE id = ?1", [current], |r| {
+                r.get(0)
+            })
+            .optional()?;
+        match parent {
+            Some(Some(p)) if p != current => {
+                depth += 1;
+                current = p;
+            }
+            _ => return Ok(depth),
+        }
+    }
+    Ok(depth)
 }
 
 pub fn new_unassigned(conn: &Connection, division_id: i64) -> Result<Option<Ticket>> {
@@ -2092,5 +2228,104 @@ mod tests {
         );
         // Idempotent: nothing left to repair.
         assert_eq!(repair_parent_rollups(&conn).unwrap(), 0);
+    }
+
+    /// Rename edits the display fields but never the slug, and delete takes the
+    /// agents and tickets with it. Both are the board's missing project
+    /// management, so they get pinned rather than trusted.
+    #[test]
+    fn a_division_can_be_renamed_and_deleted() {
+        let db = mem();
+        let conn = db.lock().unwrap();
+        let div = create_division(&conn, "margdawn", "Margdawn", "old", "/tmp/m").unwrap();
+        let parent =
+            create_ticket(&conn, div, None, "Selection", "", 2, None, "human", "new").unwrap();
+        create_ticket(
+            &conn,
+            div,
+            Some(parent.id),
+            "Break down: Selection",
+            "",
+            2,
+            None,
+            "agent:x",
+            "blocked",
+        )
+        .unwrap();
+        create_agent(&conn, "luigi", "Luigi", "manager", Some(div), "demo", "", "").unwrap();
+
+        // Rename: name and path change, slug and tickets do not.
+        assert_eq!(
+            update_division(&conn, "margdawn", Some("Margdawn GUI"), None, Some("/tmp/m2")).unwrap(),
+            1
+        );
+        let d = division_by_id(&conn, div).unwrap().unwrap();
+        assert_eq!(d.name, "Margdawn GUI");
+        assert_eq!(d.project_path, "/tmp/m2");
+        assert_eq!(d.slug, "margdawn", "the slug is the stable handle");
+        assert_eq!(
+            tickets(&conn, Some(div), None, 100).unwrap().len(),
+            2,
+            "a rename must not touch tickets"
+        );
+
+        // An unknown slug changes nothing so the caller can 404.
+        assert_eq!(update_division(&conn, "nope", Some("X"), None, None).unwrap(), 0);
+
+        // Delete removes the division, its two tickets and its agent.
+        let (gone_tickets, gone_agents) = delete_division(&conn, "margdawn").unwrap();
+        assert_eq!((gone_tickets, gone_agents), (2, 1));
+        assert!(division_by_id(&conn, div).unwrap().is_none());
+        assert!(tickets(&conn, Some(div), None, 100).unwrap().is_empty());
+        assert!(agents(&conn, None).unwrap().is_empty());
+        assert!(delete_division(&conn, "margdawn").is_err(), "second delete must fail");
+    }
+
+    /// A delegated child with nobody to run it must not be recycled into triage.
+    ///
+    /// The old rule ("any queued ticket with no assignee is new again") fed a
+    /// manager's own output back to it, which delegated again: two Margdawn
+    /// tickets became 244. Only a root may be re-triaged.
+    #[test]
+    fn requeue_never_re_triages_a_delegated_child() {
+        let db = mem();
+        let conn = db.lock().unwrap();
+        let div = create_division(&conn, "hexa", "Hexa", "", "/tmp").unwrap();
+        let root = create_ticket(&conn, div, None, "Root", "", 2, None, "human", "new").unwrap();
+        let child = create_ticket(
+            &conn,
+            div,
+            Some(root.id),
+            "Break down: Root",
+            "",
+            2,
+            None,
+            "manager",
+            "queued",
+        )
+        .unwrap();
+
+        requeue_manager_assignments(&conn).unwrap();
+        assert_eq!(
+            ticket_by_id(&conn, child.id).unwrap().unwrap().status,
+            "queued",
+            "a delegated child must stay queued, not return to the manager"
+        );
+
+        // With no worker it is parked instead, visibly and once.
+        assert_eq!(park_unassignable_subtickets(&conn).unwrap(), vec![child.id]);
+        let parked = ticket_by_id(&conn, child.id).unwrap().unwrap();
+        assert_eq!(parked.status, "blocked");
+        // Idempotent: a blocked ticket is no longer a parking candidate.
+        assert!(park_unassignable_subtickets(&conn).unwrap().is_empty());
+
+        // A bare root with no assignee is still handed back to triage — that is
+        // what the rule exists for.
+        let loose = create_ticket(&conn, div, None, "Loose", "", 2, None, "human", "queued").unwrap();
+        requeue_manager_assignments(&conn).unwrap();
+        assert_eq!(
+            ticket_by_id(&conn, loose.id).unwrap().unwrap().status,
+            "new"
+        );
     }
 }
