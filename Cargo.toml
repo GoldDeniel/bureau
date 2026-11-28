@@ -9,6 +9,7 @@ axum = "0.8.9"
 chacha20poly1305 = { version = "0.10.1", features = ["std"], optional = true }
 chrono = "0.4.45"
 clap = { version = "4.6.7", features = ["derive", "env"] }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 rusqlite = { version = "0.41.1", features = ["bundled"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
@@ -17,6 +18,7 @@ tower-http = { version = "0.7.1", features = ["fs", "cors", "trace"] }
 tracing = "0.1.44"
 tracing-subscriber = "0.3.23"
 ureq = { version = "3.1.4", features = ["json"] }
+zbus = { version = "5", default-features = false, features = ["tokio"] }
 
 [features]
 # Key encryption for provider credentials. On by default; a build without it

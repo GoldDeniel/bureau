@@ -1,7 +1,9 @@
 //! HTTP API + the single-page board UI.
 use crate::db::{self, AgentPatch, Db, STATUSES};
 use crate::dispatch;
+use crate::fsbrowse;
 use crate::live;
+use crate::picker;
 use crate::provider_fetch;
 use crate::providers;
 use axum::{
@@ -41,6 +43,10 @@ pub fn router(state: AppState) -> Router {
             "/api/divisions/{slug}/pause",
             post(pause_division).delete(resume_division),
         )
+        .route(
+            "/api/divisions/{slug}",
+            patch(patch_division).delete(delete_division),
+        )
         .route("/api/agents", get(list_agents).post(create_agent))
         .route(
             "/api/agents/{slug}/models",
@@ -66,6 +72,9 @@ pub fn router(state: AppState) -> Router {
         .route("/api/providers/{slug}/refresh", post(refresh_provider))
         .route("/api/dispatch", get(dispatch_status))
         .route("/api/dispatch/tick", post(run_tick))
+        .route("/api/pick-directory", post(pick_directory))
+        .route("/api/fs/list", get(list_directory))
+        .route("/api/fs/places", get(list_places))
         .fallback(|| async { (StatusCode::NOT_FOUND, Json(json!({"error": "not found"}))) })
         .layer(axum::middleware::from_fn_with_state(
             auth_state,
@@ -255,6 +264,10 @@ async fn snapshot(State(st): State<AppState>) -> Result<Json<Value>, ApiError> {
     Ok(Json(json!({
         "version": VERSION,
         "pid": std::process::id(),
+        // Whether this machine can show a native folder dialog. The board only
+        // offers "Browse…" when it can — a picker is Linux-only, and a button
+        // that silently fails on Windows is worse than no button.
+        "can_pick_directory": picker::available(),
         "divisions": divisions,
         "agents": agents,
         "tickets": tickets,
@@ -319,6 +332,146 @@ async fn pause_division(
     Path(slug): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
     set_paused(&st, &slug, true)
+}
+
+/// Rename a division, edit its description, or repoint it at another project
+/// directory. The slug is left alone: it is the handle in URLs and the CLI.
+async fn patch_division(
+    State(st): State<AppState>,
+    Path(slug): Path<String>,
+    Json(body): Json<PatchDivision>,
+) -> Result<Json<Value>, ApiError> {
+    if let Some(name) = &body.name
+        && name.trim().is_empty()
+    {
+        return Err(anyhow::anyhow!("name cannot be empty").into());
+    }
+    let conn = st.db.lock().unwrap();
+    let changed = db::update_division(
+        &conn,
+        &slug,
+        body.name.as_deref().map(str::trim),
+        body.description.as_deref(),
+        body.project_path.as_deref().map(str::trim),
+    )?;
+    if changed == 0 && body.name.is_none() && body.description.is_none() && body.project_path.is_none()
+    {
+        return Err(anyhow::anyhow!("division '{slug}' not found").into());
+    }
+    let division = db::divisions(&conn)?.into_iter().find(|d| d.slug == slug);
+    let division = division.ok_or_else(|| anyhow::anyhow!("division '{slug}' not found"))?;
+    Ok(Json(json!({ "division": division })))
+}
+
+#[derive(Deserialize)]
+struct PatchDivision {
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    description: Option<String>,
+    #[serde(default)]
+    project_path: Option<String>,
+}
+
+/// Delete a division and every ticket filed under it.
+///
+/// Deliberately not a soft delete: the caller asked for the project to be gone
+/// from the board. The response says how much went, so a mistaken `curl` is at
+/// least visible, and `?confirm=<slug>` must match — an unconfirmed request is
+/// refused rather than silently nuking a project.
+async fn delete_division(
+    State(st): State<AppState>,
+    Path(slug): Path<String>,
+    Query(q): Query<DeleteDivisionQuery>,
+) -> Result<Json<Value>, ApiError> {
+    if q.confirm.as_deref() != Some(slug.as_str()) {
+        return Err(anyhow::anyhow!(
+            "refusing to delete division '{slug}' without ?confirm={slug}"
+        )
+        .into());
+    }
+    let conn = st.db.lock().unwrap();
+    let (tickets, agents) = db::delete_division(&conn, &slug)?;
+    db::add_event(
+        &conn,
+        "division",
+        None,
+        None,
+        &format!(
+            "deleted division {slug}: {tickets} ticket(s), {agents} agent(s)"
+        ),
+    )?;
+    Ok(Json(json!({ "deleted": slug, "tickets": tickets, "agents": agents })))
+}
+
+#[derive(Deserialize)]
+struct DeleteDivisionQuery {
+    #[serde(default)]
+    confirm: Option<String>,
+}
+
+/// Ask the desktop for a directory, so "project path" can be picked instead of
+/// typed. Returns `{"path": null}` when the human cancels — that is an answer,
+/// not an error.
+///
+/// The dialog blocks on a human, so it runs on a blocking thread: holding the
+/// async runtime for the length of a folder browse would stall every other
+/// request the board makes.
+async fn pick_directory(Json(body): Json<PickDirectory>) -> Result<Json<Value>, ApiError> {
+    if !picker::available() {
+        return Err(anyhow::anyhow!(
+            "no directory picker on this machine (install kdialog, zenity or yad)"
+        )
+        .into());
+    }
+    let start = body.start;
+    let parent = body.parent;
+    let picked =
+        tokio::task::spawn_blocking(move || picker::pick_directory(start.as_deref(), parent.as_deref()))
+            .await
+            .map_err(|e| anyhow::anyhow!("the picker task failed: {e}"))??;
+    Ok(Json(json!({ "path": picked })))
+}
+
+#[derive(Deserialize)]
+struct PickDirectory {
+    #[serde(default)]
+    start: Option<String>,
+    /// The browser window's `xdg-foreign` handle, e.g. `wayland:abc…`.
+    ///
+    /// Without it the portal has no parent to be modal to, so KDE renders the
+    /// chooser detached: it will not stay above the browser and reads as a
+    /// stray window. The board exports this via `getWaylandSurface()`-style
+    /// handle passing before calling us.
+    #[serde(default)]
+    parent: Option<String>,
+}
+
+/// List a directory so the board can show its own folder picker.
+///
+/// This is the primary path: a page cannot read absolute paths, and the native
+/// portal chooser cannot be raised over the browser from Firefox. Returning a
+/// listing keeps the picker inside the page, where it is always on top and
+/// behaves the same on every OS.
+async fn list_directory(
+    Query(q): Query<ListDirectoryQuery>,
+) -> Result<Json<Value>, ApiError> {
+    let path = q.path.unwrap_or_default();
+    let listing = tokio::task::spawn_blocking(move || fsbrowse::list(&path))
+        .await
+        .map_err(|e| anyhow::anyhow!("the listing task failed: {e}"))??;
+    Ok(Json(json!({ "listing": listing })))
+}
+
+/// The shortcuts shown at the top of the picker.
+async fn list_places() -> Json<Value> {
+    Json(json!({ "places": fsbrowse::places() }))
+}
+
+#[derive(Deserialize)]
+struct ListDirectoryQuery {
+    #[serde(default)]
+    path: Option<String>,
 }
 
 async fn resume_division(

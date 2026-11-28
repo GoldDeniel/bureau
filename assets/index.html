@@ -67,6 +67,10 @@
   }
   .rail-label button{color:var(--mut);font-size:15px;line-height:1;padding:0 2px}
   .rail-label button:hover{color:var(--acc)}
+  /* The + and ⚙ share the row with the label: Add is one click, Manage is the
+     gear that opens the divisions panel. */
+  .rail-acts{display:flex;gap:6px;align-items:center}
+  .rail-acts button{font-size:15px;line-height:1}
   nav.divs{display:flex;flex-direction:column;gap:2px}
   .divlink.paused .nm{opacity:.55}
   .pause-tag{font-size:9px;letter-spacing:.06em;text-transform:uppercase;padding:1px 4px;border-radius:3px;background:rgba(255,193,94,.18);color:#ffc15e;vertical-align:middle}
@@ -255,6 +259,95 @@
   /* ---------- agent drawers (nested settings) ---------- */
   .modal.wide{width:780px}
   .adr-list{display:flex;flex-direction:column;gap:2px}
+  /* --- the divisions panel: one row per project, same shape as an agent
+     drawer so the two management panels read as one family. --- */
+  .dvr-list{display:flex;flex-direction:column;gap:7px}
+  .dvr{background:#12151d;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+  .dvr.open{border-color:#2d3a55;background:#131720}
+  .dvr-head{display:flex;align-items:center;gap:9px;padding:9px 11px;font-size:12px}
+  .dvr-nm{color:var(--txt);font-weight:500}
+  .dvr-slug{font-family:ui-monospace,monospace;font-size:11px;color:#7d89a6}
+  .dvr-counts{font-size:10.5px;color:#5d6579}
+  .dvr-mgr{font-size:10.5px;color:#4d566b}
+  .dvr-acts{margin-left:auto;display:flex;gap:6px;align-items:center;flex-shrink:0}
+  .dvr-path{font-family:ui-monospace,monospace;font-size:10.5px;color:#4d566b;
+    padding:0 11px 8px 33px;word-break:break-all}
+  .dvr-edit,.dvr-arm{padding:10px 12px 12px;border-top:1px solid var(--line);margin-top:2px}
+  .dvr-edit .row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .dvr-edit .field{margin-bottom:8px}
+  .dvr-edit .field>label,.dvr-arm .field>label{display:block;font-size:10.5px;color:var(--dim);
+    margin-bottom:4px;letter-spacing:.04em}
+  .dvr-edit input,.dvr-edit textarea,.dvr-arm input{width:100%;box-sizing:border-box;
+    background:#0d1017;border:1px solid var(--line);border-radius:7px;color:var(--txt);
+    font-family:inherit;font-size:12px;padding:7px 9px}
+  /* --- the in-page folder picker --- */
+  /* The picker is a fixed-height column: header, a body that scrolls inside
+     itself, then the actions. Letting the modal scroll instead puts the primary
+     button below the fold, which is exactly what it must never do.
+     Width and height follow the window: a picker that is a tiny fixed card on a
+     big screen wastes the space the folder list actually needs. */
+  #modal:has(.fp){display:flex;flex-direction:column;overflow:hidden;
+    width:clamp(560px, min(72vw, 820px), 820px);
+    height:min(88vh, 820px)}
+  #modal:has(.fp) h3,#modal:has(.fp) p.sub{flex-shrink:0}
+  #modal:has(.fp) .modal-actions{flex-shrink:0;margin-top:12px}
+  .fp{display:flex;flex-direction:column;min-height:0;flex:1 1 auto;
+    border:1px solid var(--line);border-radius:11px;overflow:hidden;background:#0d1017}
+  .fp-top{display:flex;align-items:center;gap:8px;padding:7px 9px;border-bottom:1px solid var(--line);background:#12151d}
+  .fp-path{display:flex;align-items:center;flex-wrap:wrap;gap:1px;font-family:ui-monospace,monospace;
+    font-size:11.5px;color:var(--mut);min-width:0}
+  .fp-crumb{background:none;border:none;color:#9fb0d4;font-family:inherit;font-size:11.5px;
+    padding:1px 4px;border-radius:4px;cursor:pointer}
+  .fp-crumb:hover{background:#1c2230;color:var(--acc)}
+  .fp-sep{color:#39415a}
+  .fp-body{display:grid;grid-template-columns:minmax(140px,190px) 1fr;
+    flex:1 1 auto;min-height:160px;overflow:hidden}
+  .fp-places{border-right:1px solid var(--line);padding:6px;overflow-y:auto;overflow-x:hidden;
+    background:#0b0e14;scrollbar-gutter:auto}
+  .fp-place{display:flex;align-items:center;width:100%;background:none;border:none;
+    color:var(--mut);font-family:inherit;font-size:11.5px;text-align:left;
+    padding:6px 8px;border-radius:6px;cursor:pointer}
+  .fp-place:hover{background:#161b26;color:var(--txt)}
+  .fp-place.on{background:#243052;color:#cfdcff;box-shadow:inset 0 0 0 1px #3d5488}
+  .fp-git{font-size:10px;color:var(--ok);padding:8px 8px 2px;letter-spacing:.03em;opacity:.85}
+  .fp-list{overflow-y:auto;padding:6px}
+  .fp-row{display:flex;align-items:center;gap:8px;width:100%;background:none;border:none;
+    color:var(--txt);font-family:inherit;font-size:12px;text-align:left;
+    padding:6px 9px;border-radius:6px;cursor:pointer}
+  .fp-row:hover{background:#161b26}
+  /* The highlight has to cover the row's own chevron too, or the selection
+     looks half-applied with an unhighlighted strip on the right. */
+  .fp-row.sel{background:#243052;box-shadow:inset 0 0 0 1px #3d5488}
+  .fp-row .ic{font-size:11px;opacity:.75}
+  .fp-row .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .fp-row .go{margin-left:auto;color:#5d6579;display:flex;flex-shrink:0}
+  .fp-row.sel .go{color:var(--acc)}
+  .fp-svg{width:13px;height:13px;flex-shrink:0;fill:currentColor;color:#6f88b8}
+  .fp-row .chev{width:14px;height:14px;fill:none;color:inherit}
+  .fp-row.sel .fp-svg:not(.chev){color:#9db6f0}
+  .fp-note{font-size:10.5px;color:var(--dim);padding:8px 9px 2px}
+  .fp-err{color:var(--bad);font-size:11.5px;padding:10px}
+  .fp-foot{display:flex;align-items:center;gap:10px;padding:7px 9px;border-top:1px solid var(--line);background:#12151d}
+  .fp-filter{flex:0 0 190px;background:#0d1017;border:1px solid var(--line);border-radius:7px;
+    color:var(--txt);font-family:inherit;font-size:12px;padding:6px 9px;outline:none}
+  .fp-filter:focus{border-color:#3a4c72}
+  .fp-hint{font-size:10.5px;color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .path-btns{display:inline-flex;gap:5px;flex-shrink:0}
+  /* A path field with its "Browse…" beside it: the input takes the room and the
+     button never shrinks, so picking a folder is always one visible click. */
+  .path-row{display:flex;gap:7px;align-items:stretch}
+  .path-row input{flex:1;min-width:0}
+  .path-row .path-browse{flex-shrink:0;white-space:nowrap;align-self:stretch}
+  .field .path-row input{
+    background:#141824;border:1px solid var(--line);border-radius:9px;padding:8px 10px;font-size:12.5px;
+  }
+  .dvr-edit input:focus,.dvr-edit textarea:focus,.dvr-arm input:focus{
+    outline:none;border-color:#3a4c72}
+  .dvr-edit textarea{min-height:58px;resize:vertical}
+  .dvr-hint{font-size:10.5px;color:#4d566b;margin:2px 0 8px}
+  .dvr-arm{background:#1a1114;border-top-color:#3a2730;font-size:11.5px;color:#c9b8bb}
+  .dvr-arm .row2{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:end;margin-top:10px}
+  .dvr-arm .modal-actions{display:flex;gap:8px}
   .adrs{display:flex;flex-direction:column;gap:6px;margin-top:6px}
   .adr{background:#12151d;border:1px solid var(--line);border-radius:10px;overflow:hidden}
   .adr.open{border-color:#2d3a55;background:#131720}
@@ -433,6 +526,7 @@
   .field label{font-size:10.5px;text-transform:uppercase;letter-spacing:.1em;color:var(--dim)}
   .field input,.field select,.field textarea{
     background:#141824;border:1px solid var(--line);border-radius:9px;padding:8px 10px;font-size:12.5px;outline:none;
+    width:100%;box-sizing:border-box;
   }
   .field textarea{min-height:90px;resize:vertical}
   .field input:focus,.field textarea:focus,.field select:focus{border-color:#3a4a72}
@@ -498,6 +592,15 @@
   }
   @media (max-width:560px){
     .ag{grid-template-columns:1fr 1fr;grid-template-areas:"slug del" "name name" "role div" "adapter enabled" "model model"}
+    /* The picker needs the whole screen here: a sidebar plus a list does not
+       fit side by side in a phone-width tab. */
+    #modal:has(.fp){width:100vw;max-height:94vh;padding:14px}
+    .fp-body{grid-template-columns:1fr;grid-template-rows:auto 1fr;min-height:0}
+    .fp-places{border-right:none;border-bottom:1px solid var(--line);
+      display:flex;flex-wrap:wrap;gap:3px}
+    .fp-place{width:auto}
+    .fp-foot{flex-wrap:wrap}
+    .fp-filter{flex:1 1 100%}
   }
 
   /* ---------- readable + focus view ---------- */
@@ -512,7 +615,7 @@
     <button class="btn ghost" id="btn-settings" title="Providers and their API keys">⚙ Settings</button>
     <button class="btn primary" id="btn-new">+ New ticket</button>
 
-    <div class="rail-label"><span>Divisions</span><button id="btn-add-div" title="Add division">+</button></div>
+    <div class="rail-label"><span>Divisions</span><span class="rail-acts"><button id="btn-add-div" title="Add division">+</button><button id="btn-manage-divs" title="Manage divisions">⚙</button></span></div>
     <nav class="divs" id="divs"></nav>
 
     <div class="rail-label"><span>Agents</span><button id="btn-agents" title="Manage agents">⋯</button></div>
@@ -1770,10 +1873,16 @@ function addDivisionModal() {
       <div class="field"><label>Slug</label><input id="nd-slug" placeholder="mobile-app"></div>
       <div class="field"><label>Name</label><input id="nd-name" placeholder="Mobile App"></div>
     </div>
-    <div class="field"><label>Project path</label><input id="nd-path" placeholder="/home/you/Projects/..."></div>
+    <div class="field"><label>Project path</label>
+      <div class="path-row">
+        <input id="nd-path" placeholder="/home/you/Projects/...">
+        ${pathBrowseBtn("nd-path")}
+      </div>
+    </div>
     <div class="field"><label>Charter</label><textarea id="nd-desc" placeholder="What this division owns, stack, conventions…"></textarea></div>
     <div class="modal-actions"><button class="btn ghost" id="m-cancel">Cancel</button><button class="btn primary" id="nd-create">Create</button></div>`);
   $("#m-cancel").onclick = closeModal;
+  wirePathBrowse($("#modal"));
   $("#nd-create").onclick = async () => {
     try {
       await api("/api/divisions", {method:"POST", body:{
@@ -1783,6 +1892,485 @@ function addDivisionModal() {
       toast("division created"); closeModal(); load();
     } catch (e) { toast(e.message, true); }
   };
+}
+
+/// The divisions panel: one place to add, rename, re-point, pause and delete
+/// projects, instead of scattered buttons on the topbar. Agent management lives
+/// in its own panel because agents belong to divisions — this one owns the
+/// divisions themselves.
+///
+/// Each row is a summary you can act on; picking "Edit" expands it in place into
+/// the name/path/charter fields (the same draft-then-save shape as the agent
+/// drawer). Delete is a two-step arm inside the row: the first click asks you to
+/// type the slug, so a mis-click cannot wipe a project.
+function divisionsModal(focusSlug = "", preset = null) {
+  const s = S.snap;
+  // Which row is expanded into its editor, and which is armed for deletion.
+  const editing = new Set(focusSlug ? [focusSlug] : []);
+  const arming = new Set();
+  const draft = new Map();
+  s.divisions.forEach(d => draft.set(d.slug, {
+    name: d.name, project_path: d.project_path || "", description: d.description || "",
+  }));
+  // A folder just picked from the picker is dropped straight into that row's
+  // draft, so the panel reopens exactly where the user was, one field richer.
+  // `preset.draft` carries the row's unsaved typing back in — rebuilding from
+  // S.snap alone would throw it away.
+  if (preset && draft.has(preset.slug)) {
+    const row = draft.get(preset.slug);
+    if (preset.draft) {
+      for (const [k, v] of Object.entries(preset.draft)) {
+        if (v !== undefined) row[k] = v;
+      }
+    } else {
+      row[preset.field] = preset.value;
+    }
+    editing.add(preset.slug);
+  }
+
+  const countsOf = (d) => {
+    const ts = s.tickets.filter(t => t.division_id === d.id);
+    const open = ts.filter(t => !["done", "failed"].includes(t.status)).length;
+    const agents = s.agents.filter(a => a.division_id === d.id);
+    return { total: ts.length, open, agents: agents.length,
+             manager: (agents.find(a => a.role === "manager") || {}).slug || "" };
+  };
+
+  const row = (d) => {
+    const c = countsOf(d);
+    const dr = draft.get(d.slug) || {};
+    const open = editing.has(d.slug);
+    const armed = arming.has(d.slug);
+    return `
+    <div class="dvr ${open ? "open" : ""}" data-dvs="${esc(d.slug)}">
+      <div class="dvr-head">
+        <span class="dot ${divColor(s.divisions.indexOf(d))}"></span>
+        <span class="dvr-nm">${esc(d.name)}${d.paused ? ' <span class="pause-tag">paused</span>' : ""}</span>
+        <span class="dvr-slug">${esc(d.slug)}</span>
+        <span class="dvr-counts">${c.open} open${c.total !== c.open ? ` · ${c.total} total` : ""}</span>
+        <span class="dvr-mgr">${c.manager ? "manager " + esc(c.manager) : `<span style="color:var(--warn)">no manager</span>`} · ${c.agents} agent(s)</span>
+        <span class="dvr-acts">
+          <button class="btn ghost small" data-dv-toggle="${esc(d.slug)}">${open ? "Close" : "Edit"}</button>
+          <button class="btn ghost small" data-dv-pause="${esc(d.slug)}">${d.paused ? "Resume" : "Pause"}</button>
+          <button class="btn ghost small danger" data-dv-arm="${esc(d.slug)}">Delete</button>
+        </span>
+      </div>
+      <div class="dvr-path">${esc(d.project_path || "no project path set")}</div>
+      ${open ? `
+        <div class="dvr-edit">
+          <div class="field"><label>Name</label><input data-ed="name" data-slug="${esc(d.slug)}" value="${esc(dr.name || "")}"></div>
+          <div class="field dvr-pathfield"><label>Project path</label>
+            <div class="path-row">
+              <input id="ed-path-${d.id}" data-ed="project_path" data-slug="${esc(d.slug)}" value="${esc(dr.project_path || "")}" placeholder="/home/you/Projects/...">
+              ${pathBrowseBtn(`ed-path-${d.id}`)}
+            </div>
+          </div>
+          <div class="field"><label>Charter</label><textarea data-ed="description" data-slug="${esc(d.slug)}" placeholder="What this division owns, stack, conventions…">${esc(dr.description || "")}</textarea></div>
+          <div class="dvr-hint">The slug <code>${esc(d.slug)}</code> stays fixed — it is how tickets, links and scripts refer to this project.</div>
+          <div class="modal-actions" style="margin-top:8px">
+            <button class="btn ghost" data-dv-cancel="${esc(d.slug)}">Cancel</button>
+            <button class="btn primary" data-dv-save="${esc(d.slug)}">Save</button>
+          </div>
+        </div>` : ""}
+      ${armed ? `
+        <div class="dvr-arm">
+          <div>Delete <b>${esc(d.name)}</b>? This removes <b>${c.total} ticket(s)</b> and <b>${c.agents} agent(s)</b>. The project directory on disk is untouched — the board row is gone for good.</div>
+          <div class="row2" style="align-items:end">
+            <div class="field"><label>Type <code>${esc(d.slug)}</code> to confirm</label><input data-dv-confirm="${esc(d.slug)}" placeholder="${esc(d.slug)}" autocomplete="off"></div>
+            <div class="modal-actions" style="margin:0">
+              <button class="btn ghost" data-dv-unarm="${esc(d.slug)}">Cancel</button>
+              <button class="btn danger" data-dv-del="${esc(d.slug)}" disabled>Delete division</button>
+            </div>
+          </div>
+        </div>` : ""}
+    </div>`;
+  };
+
+  openModal(`<h3 class="wide">Divisions</h3>
+    <p class="sub">Every project on the board. Rename, re-point, pause or remove one here; agents and their models live under the Agents panel.</p>
+    <div class="dvr-list">${s.divisions.map(row).join("") || `<div class="empty">no divisions yet</div>`}</div>
+    <div class="sec" style="margin-top:18px">Add division</div>
+    <div class="row2">
+      <div class="field"><label>Slug</label><input id="nd-slug" placeholder="mobile-app"></div>
+      <div class="field"><label>Name</label><input id="nd-name" placeholder="Mobile App"></div>
+    </div>
+    <div class="field"><label>Project path</label>
+      <div class="path-row">
+        <input id="nd-path" placeholder="/home/you/Projects/...">
+        ${pathBrowseBtn("nd-path")}
+      </div>
+    </div>
+    <div class="field"><label>Charter</label><textarea id="nd-desc" placeholder="What this division owns, stack, conventions…"></textarea></div>
+    <div class="modal-actions"><button class="btn ghost" id="m-cancel">Close</button><button class="btn primary" id="nd-create">Create</button></div>`);
+  $("#modal").classList.add("wide");
+  $("#m-cancel").onclick = closeModal;
+  wirePathBrowse($("#modal"));
+
+  // Re-render in place, keeping the drawer's scroll position: the panel is
+  // taller than the viewport once a couple of rows are open.
+  const rerender = () => {
+    const scroll = $("#modal").scrollTop;
+    const m = $("#modal");
+    m.querySelector(".dvr-list").innerHTML = s.divisions.map(row).join("") || `<div class="empty">no divisions yet</div>`;
+    wire();
+    m.scrollTop = scroll;
+  };
+
+  const wire = () => {
+    const m = $("#modal");
+    wirePathBrowse(m);
+    m.querySelectorAll("[data-dv-toggle]").forEach(b => b.onclick = () => {
+      const slug = b.dataset.dvToggle;
+      editing.has(slug) ? editing.delete(slug) : editing.add(slug);
+      arming.delete(slug);
+      rerender();
+    });
+    m.querySelectorAll("[data-dv-cancel]").forEach(b => b.onclick = () => {
+      const slug = b.dataset.dvCancel;
+      const d = s.divisions.find(x => x.slug === slug);
+      // Abandon the edits: reset the draft back to what the server has.
+      if (d) draft.set(slug, { name: d.name, project_path: d.project_path || "", description: d.description || "" });
+      editing.delete(slug);
+      rerender();
+    });
+    m.querySelectorAll("[data-ed]").forEach(inp => {
+      inp.oninput = () => {
+        const cur = draft.get(inp.dataset.slug) || {};
+        cur[inp.dataset.ed] = inp.value;
+        draft.set(inp.dataset.slug, cur);
+      };
+    });
+    m.querySelectorAll("[data-dv-save]").forEach(b => b.onclick = async () => {
+      const slug = b.dataset.dvSave;
+      const dr = draft.get(slug) || {};
+      if (!(dr.name || "").trim()) { toast("name cannot be empty", true); return; }
+      try {
+        await api(`/api/divisions/${encodeURIComponent(slug)}`, {method:"PATCH", body:{
+          name: dr.name.trim(), project_path: (dr.project_path || "").trim(), description: dr.description || "",
+        }});
+        toast("division updated"); editing.delete(slug); closeModal(); load();
+      } catch (e) { toast(e.message, true); }
+    });
+    m.querySelectorAll("[data-dv-pause]").forEach(b => b.onclick = async () => {
+      const slug = b.dataset.dvPause;
+      const d = s.divisions.find(x => x.slug === slug);
+      if (!d) return;
+      const resume = !!d.paused;
+      try {
+        // Pause/resume only touches this division, so repaint the panel from
+        // the response instead of reloading the whole board under the modal.
+        await api(`/api/divisions/${encodeURIComponent(slug)}/pause`,
+                  { method: resume ? "DELETE" : "POST" });
+        d.paused = !resume;
+        rerender();
+        load();
+      } catch (e) { toast(e.message, true); }
+    });
+    m.querySelectorAll("[data-dv-arm]").forEach(b => b.onclick = () => {
+      const slug = b.dataset.dvArm;
+      arming.has(slug) ? arming.delete(slug) : arming.add(slug);
+      editing.delete(slug);
+      rerender();
+      const inp = m.querySelector(`[data-dv-confirm="${CSS.escape(slug)}"]`);
+      if (inp) inp.focus();
+    });
+    m.querySelectorAll("[data-dv-unarm]").forEach(b => b.onclick = () => {
+      arming.delete(b.dataset.dvUnarm); rerender();
+    });
+    m.querySelectorAll("[data-dv-confirm]").forEach(inp => {
+      inp.oninput = () => {
+        const go = m.querySelector(`[data-dv-del="${CSS.escape(inp.dataset.dvConfirm)}"]`);
+        if (go) go.disabled = inp.value.trim() !== inp.dataset.dvConfirm;
+      };
+    });
+    m.querySelectorAll("[data-dv-del]").forEach(b => b.onclick = async () => {
+      const slug = b.dataset.dvDel;
+      const d = s.divisions.find(x => x.slug === slug);
+      try {
+        const r = await api(`/api/divisions/${encodeURIComponent(slug)}?confirm=${encodeURIComponent(slug)}`, {method:"DELETE"});
+        toast(`deleted ${d ? d.name : slug}: ${r.tickets} ticket(s)`);
+        if (S.division === slug) S.division = "all";
+        arming.delete(slug); closeModal(); load();
+      } catch (e) { toast(e.message, true); }
+    });
+  };
+
+  const create = $("#nd-create");
+  create.onclick = async () => {
+    const slug = $("#nd-slug").value.trim();
+    if (!slug) { toast("slug is required", true); return; }
+    try {
+      await api("/api/divisions", {method:"POST", body:{
+        slug, name: $("#nd-name").value.trim() || slug,
+        description: $("#nd-desc").value, project_path: $("#nd-path").value,
+      }});
+      toast("division created"); closeModal(); load();
+    } catch (e) { toast(e.message, true); }
+  };
+
+  wire();
+}
+
+/// Ask the server to open the desktop's own folder chooser and return the path.
+/// A browser cannot give an absolute path (`<input type=file>` hands back
+/// `C:\fakepath\…` and a copy of the files, not a path), so the machine that owns
+/// the filesystem is the one that must answer. Resolves `null` when the human
+/// cancels, and rejects when this build/machine has no picker.
+async function pickDirectory(start) {
+  const r = await api("/api/pick-directory", {method:"POST", body:{start: start || ""}});
+  return r.path || null;
+}
+
+/// The "Browse…" button next to a path field.
+///
+/// Opens the in-page picker: it lives in the tab, so it is always on top of the
+/// board and behaves the same on every OS.
+///
+/// There used to be a second, unlabelled `⊞` button here that opened the
+/// desktop's native chooser. It was removed: that dialog is a foreign process's
+/// window, so Firefox cannot raise it above the tab and it opens *behind* the
+/// browser — which reads as broken. A second, unlabelled path to a worse
+/// experience is not a feature.
+function pathBrowseBtn(inputId) {
+  if (!S.snap) return "";
+  return `<span class="path-btns">
+    <button type="button" class="btn ghost small path-browse" data-browse="${inputId}" title="Choose a folder">📁 Browse…</button>
+  </span>`;
+}
+
+/// Wire every `.path-browse` in `root` to its target input.
+function wirePathBrowse(root) {
+  (root || document).querySelectorAll(".path-browse").forEach(btn => {
+    btn.onclick = () => {
+      const target = $("#" + btn.dataset.browse);
+      if (!target) return;
+      const fieldId = btn.dataset.browse;
+      const current = target.value.trim();
+      // Snapshot the row's unsaved fields BEFORE the picker replaces the modal
+      // — once `openModal` runs, these elements are gone and the draft with them.
+      const slug = target.dataset.slug;
+      const snapshot = slug ? {
+        name: document.querySelector(`[data-ed="name"][data-slug="${CSS.escape(slug)}"]`)?.value,
+        description: document.querySelector(`[data-ed="description"][data-slug="${CSS.escape(slug)}"]`)?.value,
+      } : null;
+
+      folderPicker(current, (path) => {
+        // Reopen the panel the picker was launched from with the path applied,
+        // restoring whatever the row had typed but not yet saved.
+        const preset = slug
+          ? { slug, field: "project_path", value: path,
+              draft: { ...snapshot, project_path: path } }
+          : null;
+        divisionsModal(slug || "", preset);
+        if (!slug) {
+          const field = $("#" + fieldId);
+          if (field) {
+            field.value = path;
+            field.dispatchEvent(new Event("input", {bubbles:true}));
+            field.focus();
+          }
+        }
+        toast("folder set");
+      });
+    };
+  });
+}
+
+/// The in-page folder picker.
+///
+/// A page cannot read an absolute path, and the desktop's own chooser is a
+/// foreign process's window that Firefox will not let us raise over the tab —
+/// so it opens behind the browser. This asks the server to list a directory
+/// instead and draws the picker in the page, where it is always on top, matches
+/// the board, and behaves the same on every OS.
+///
+/// The picker takes over the modal and puts the previous modal back when it is
+/// done, so opening it from an edit row keeps that row's unsaved draft.
+///
+/// Keyboard first: ↑/↓ to move, Enter to descend, ⌫ to go up, Esc to cancel.
+function folderPicker(start, onPick) {
+  // Remember whatever was showing, so Cancel/Choose can restore it.
+  const beneath = $("#modal").innerHTML;
+  const st = {
+    path: "", parent: null, dirs: [], truncated: false, isGitRoot: false,
+    places: [], sel: 0, filter: "", loading: true, error: "",
+  };
+
+  openModal(`
+    <h3>Choose a folder</h3>
+    <p class="sub">Pick the project directory. The folder itself is what gets saved — nothing is copied or uploaded.</p>
+    <div class="fp">
+      <div class="fp-top">
+        <button class="btn ghost small" id="fp-up" title="Up one level (Backspace)">↑ Up</button>
+        <div class="fp-path" id="fp-path"></div>
+      </div>
+      <div class="fp-body">
+        <div class="fp-places" id="fp-places"></div>
+        <div class="fp-list" id="fp-list"></div>
+      </div>
+      <div class="fp-foot">
+        <input id="fp-filter" class="fp-filter" placeholder="Filter folders…" autocomplete="off" spellcheck="false">
+        <div class="fp-hint" id="fp-hint"></div>
+      </div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn ghost" id="fp-cancel">Back</button>
+      <button class="btn primary" id="fp-choose">Choose this folder</button>
+    </div>`);
+  $("#modal").classList.add("wide");
+
+  /// Close the picker. Whoever opened it reopens their own panel with the
+  /// value applied — this modal has no way to restore listeners it did not
+  /// create, and pretending otherwise would silently break the panel.
+  const restore = (after) => {
+    if (!beneath.trim()) closeModal();
+    after();
+  };
+  void restore;
+
+  const listEl = () => $("#fp-list");
+
+  /// The entries currently shown: the filtered directory list, or the places
+  /// when the filter is empty and the directory has none to offer.
+  const visible = () => {
+    const q = st.filter.trim().toLowerCase();
+    const dirs = q ? st.dirs.filter(d => d.name.toLowerCase().includes(q)) : st.dirs;
+    return dirs;
+  };
+
+  // Inline SVG, not an emoji: an emoji folder ignores the theme, renders at a
+  // different size in every browser, and cannot be tinted on selection.
+  const folderIcon = `<svg class="fp-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 3.5A1.5 1.5 0 0 1 3 2h3.1a1.5 1.5 0 0 1 1.06.44L8.4 3.6h4.6A1.5 1.5 0 0 1 14.5 5.1v7.4A1.5 1.5 0 0 1 13 14H3a1.5 1.5 0 0 1-1.5-1.5z"/></svg>`;
+  const chevIcon = `<svg class="fp-svg chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+
+  const paint = () => {
+    // A `⌂` followed by a literal "home" segment reads as a duplicate, so the
+    // home crumb is just the glyph and the first segment is skipped.
+    const segs = st.path.split("/").filter(Boolean);
+    const skip = segs[0] === "home" ? 1 : 0;
+    $("#fp-path").innerHTML = st.path
+      ? `<button class="fp-crumb" data-crumb="" title="Filesystem root">⌂</button>` +
+        segs.map((seg, i) =>
+          i < skip ? "" :
+          `<span class="fp-sep">/</span><button class="fp-crumb" data-crumb="${esc(segs.slice(0, i + 1).join("/"))}">${esc(seg)}</button>`
+        ).join("")
+      : "";
+
+    $("#fp-places").innerHTML = st.places.map(p =>
+      `<button class="fp-place ${p.path === st.path ? "on" : ""}" data-place="${esc(p.path)}" title="${esc(p.path)}">
+         ${esc(p.name)}</button>`
+    ).join("") + (st.isGitRoot ? `<div class="fp-git" title="This folder is the root of a git repository">● git repo</div>` : "");
+
+    if (st.loading) {
+      listEl().innerHTML = `<div class="empty">loading…</div>`;
+    } else if (st.error) {
+      listEl().innerHTML = `<div class="fp-err">${esc(st.error)}</div>`;
+    } else {
+      const rows = visible();
+      if (!rows.length) {
+        listEl().innerHTML = `<div class="empty">${st.filter ? "no folder matches" : "no sub-folders"}</div>`;
+      } else {
+        listEl().innerHTML = rows.map((d, i) => `
+          <button class="fp-row ${i === st.sel ? "sel" : ""}" data-i="${i}" title="${esc(d.path)}">
+            ${folderIcon}<span class="nm">${esc(d.name)}</span><span class="go">${chevIcon}</span>
+          </button>`).join("") +
+          (st.truncated ? `<div class="fp-note">showing the first ${rows.length} — type to narrow</div>` : "");
+      }
+    }
+
+    const canUp = !!st.parent;
+    $("#fp-up").disabled = !canUp;
+    // A path we could not read has nothing to choose.
+    $("#fp-choose").disabled = !st.path || !!st.error;
+    const chosen = visible()[st.sel];
+    $("#fp-hint").textContent = chosen
+      ? `↑↓ to move · Enter to open · “Choose this folder” picks it`
+      : st.path ? `“Choose this folder” picks ${st.path.split("/").filter(Boolean).pop() || "/"}` : "";
+
+    listEl().querySelectorAll(".fp-row").forEach(b => {
+      b.onclick = () => { st.sel = +b.dataset.i; paint(); };
+      b.ondblclick = () => enter(visible()[+b.dataset.i]);
+    });
+    $("#fp-places").querySelectorAll("[data-place]").forEach(b => {
+      b.onclick = () => go(b.dataset.place);
+    });
+    $("#fp-path").querySelectorAll("[data-crumb]").forEach(b => {
+      b.onclick = () => go("/" + b.dataset.crumb);
+    });
+  };
+
+  const go = async (path) => {
+    st.loading = true; st.error = ""; st.sel = 0; st.filter = "";
+    const f = $("#fp-filter"); if (f) f.value = "";
+    paint();
+    try {
+      const r = await api(`/api/fs/list?path=${encodeURIComponent(path || "")}`);
+      const l = r.listing;
+      st.path = l.path; st.parent = l.parent; st.dirs = l.dirs || [];
+      st.truncated = !!l.truncated; st.isGitRoot = !!l.is_git_root;
+      // Remember where you were, so the next division you add starts here.
+      try { localStorage.setItem("bureau.pickDir", st.path); } catch {}
+    } catch (e) {
+      // A stored or seeded path that no longer exists must not dead-end the
+      // picker: fall back to home once, and say so rather than showing a bare
+      // error with nothing to click.
+      if (path) {
+        toast(`"${path}" is not a folder — starting from home`, true);
+        st.loading = false;
+        return go("");
+      }
+      st.error = e.message; st.dirs = [];
+    }
+    st.loading = false;
+    paint();
+  };
+
+  const enter = (d) => { if (d) go(d.path); };
+
+  const choose = () => {
+    if (!st.path) return;
+    // Hand the path back to whoever opened the picker. The caller decides what
+    // to reopen: closing this modal here would drop the divisions panel it was
+    // launched from.
+    onPick(st.path);
+  };
+
+  $("#fp-cancel").onclick = closeModal;
+  $("#fp-choose").onclick = choose;
+  $("#fp-up").onclick = () => { if (st.parent) go(st.parent); };
+
+  const filterEl = $("#fp-filter");
+  filterEl.oninput = () => { st.filter = filterEl.value; st.sel = 0; paint(); };
+  filterEl.onkeydown = (e) => {
+    const rows = visible();
+    if (e.key === "ArrowDown") { e.preventDefault(); st.sel = Math.min(st.sel + 1, rows.length - 1); paint(); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); st.sel = Math.max(st.sel - 1, 0); paint(); }
+    else if (e.key === "Enter") {
+      e.preventDefault();
+      // Enter descends into the highlighted folder; on the filter's own match
+      // it feels wrong to be stuck, so choose only when nothing is highlighted.
+      const d = rows[st.sel];
+      if (d) enter(d); else choose();
+    }
+  };
+  // Esc and ⌫ are handled on the container so they work wherever focus is.
+  $("#modal").onkeydown = (e) => {
+    if (e.key === "Escape") { e.preventDefault(); closeModal(); }
+    else if (e.key === "Backspace" && document.activeElement !== filterEl) {
+      e.preventDefault(); if (st.parent) go(st.parent);
+    }
+  };
+
+  (async () => {
+    try {
+      const r = await api("/api/fs/places");
+      st.places = r.places || [];
+    } catch { st.places = []; }
+    let remembered = start || "";
+    if (!remembered) { try { remembered = localStorage.getItem("bureau.pickDir") || ""; } catch {} }
+    go(remembered);
+    const f = $("#fp-filter"); if (f) f.focus();
+  })();
 }
 
 function eventsModal() {
@@ -1797,6 +2385,7 @@ function eventsModal() {
 $("#btn-new").onclick = newTicketModal;
 $("#btn-agents").onclick = agentsModal;
 $("#btn-add-div").onclick = addDivisionModal;
+$("#btn-manage-divs").onclick = () => divisionsModal();
 $("#btn-settings").onclick = settingsModal;
 
 /// Provider settings: the registry the model picker draws from. Add a provider,

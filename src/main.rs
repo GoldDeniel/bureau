@@ -177,6 +177,24 @@ enum DivisionCmd {
         #[arg(short, long, default_value = "")]
         path: String,
     },
+    /// Rename a division, edit its description, or repoint it at a project.
+    /// The slug is the stable handle and is not changed by this.
+    Rename {
+        slug: String,
+        #[arg(long)]
+        name: Option<String>,
+        #[arg(long)]
+        description: Option<String>,
+        #[arg(long)]
+        path: Option<String>,
+    },
+    /// Delete a division with every ticket and agent filed under it.
+    Delete {
+        slug: String,
+        /// Required: this is destructive and cannot be undone.
+        #[arg(long)]
+        yes: bool,
+    },
 }
 
 #[tokio::main]
@@ -620,6 +638,47 @@ async fn main() -> Result<()> {
                     let conn = db.lock().unwrap();
                     let id = db::create_division(&conn, &slug, &name, &description, &path)?;
                     println!("created division {slug} (#{id})");
+                }
+                DivisionCmd::Rename {
+                    slug,
+                    name,
+                    description,
+                    path,
+                } => {
+                    let conn = db.lock().unwrap();
+                    let changed = db::update_division(
+                        &conn,
+                        &slug,
+                        name.as_deref(),
+                        description.as_deref(),
+                        path.as_deref(),
+                    )?;
+                    if changed == 0 {
+                        return Err(anyhow::anyhow!(no_division(&slug, &cli.db)));
+                    }
+                    println!("updated division {slug}");
+                }
+                DivisionCmd::Delete { slug, yes } => {
+                    let conn = db.lock().unwrap();
+                    let id: Option<i64> = conn
+                        .query_row("SELECT id FROM divisions WHERE slug=?1", [&slug], |r| r.get(0))
+                        .ok();
+                    let Some(id) = id else {
+                        return Err(anyhow::anyhow!(no_division(&slug, &cli.db)));
+                    };
+                    let tickets: i64 = conn.query_row(
+                        "SELECT COUNT(*) FROM tickets WHERE division_id=?1",
+                        [id],
+                        |r| r.get(0),
+                    )?;
+                    if !yes {
+                        return Err(anyhow::anyhow!(
+                            "refusing to delete {slug}: {tickets} ticket(s) and its agents go with \
+                             it, and nothing can be recovered. Re-run with --yes to confirm"
+                        ));
+                    }
+                    let (tickets, agents) = db::delete_division(&conn, &slug)?;
+                    println!("deleted {slug}: {tickets} ticket(s), {agents} agent(s)");
                 }
             }
         }
